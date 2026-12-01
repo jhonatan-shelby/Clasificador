@@ -136,7 +136,7 @@ def analyze_bbox_sizes(dataset_dir):
 
 
 def main():
-    project_root = Path(__file__).parent
+    project_root = Path(__file__).resolve().parent.parent
     dataset_dir = project_root / "data" / "yolo_dataset"
 
     if not dataset_dir.exists():

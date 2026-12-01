@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import torch
@@ -12,6 +13,7 @@ def train_waste_detector(
     device="cpu",
     model_size="n",  # n, s, m, l, x
     resume=False,
+    workers=0,
 ):
     project_dir = Path("runs/detect")
     existing_runs = (
@@ -34,8 +36,10 @@ def train_waste_detector(
     print("Training model for Waste Detection")
     print(f"Loading pretrained YOLOv8{model_size} weights...")
 
-    model_path = f"models/yolov8{model_size}.pt"
-    model = YOLO(model_path)
+    models_dir = Path("models")
+    models_dir.mkdir(exist_ok=True)
+    model_path = models_dir / f"yolov8{model_size}.pt"
+    model = YOLO(str(model_path))
 
     print("\nTraining Configuration:")
     print(f"  Epochs: {epochs}")
@@ -54,7 +58,7 @@ def train_waste_detector(
         name="waste_detector",
         exist_ok=True,
         verbose=True,
-        workers=0,  # Disable multiprocessing to avoid crashes
+        workers=workers,
     )
 
     print("Training complete")
@@ -145,8 +149,28 @@ def predict_sample(model, image_path, conf=0.35, iou=0.45):
     return results
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Train YOLOv8 waste material detector")
+    parser.add_argument("--epochs", type=int, default=100, help="Number of training epochs")
+    parser.add_argument("--imgsz", type=int, default=640, help="Input image size")
+    parser.add_argument("--batch", type=int, default=None, help="Batch size (auto if omitted)")
+    parser.add_argument(
+        "--model-size",
+        type=str,
+        default=None,
+        choices=["n", "s", "m", "l", "x"],
+        help="YOLOv8 model size (auto if omitted)",
+    )
+    parser.add_argument("--device", type=str, default=None, help="Device (cuda/cpu, auto if omitted)")
+    parser.add_argument("--workers", type=int, default=0, help="Dataloader workers")
+    parser.add_argument("--resume", action="store_true", help="Reuse existing trained model if present")
+    parser.add_argument("--no-predict", action="store_true", help="Skip sample prediction after training")
+    return parser.parse_args()
+
+
 def main():
-    project_root = Path(__file__).parent
+    args = parse_args()
+    project_root = Path(__file__).resolve().parent
     data_yaml = project_root / "data" / "yolo_dataset" / "waste.yaml"
 
     if not data_yaml.exists():
@@ -157,24 +181,29 @@ def main():
 
     # Auto-detect CUDA availability
     if torch.cuda.is_available():
-        device = "cuda"
-        model_size = "s"
-        batch = 16
-        print(f"CUDA detected - using GPU with YOLOv8{model_size}")
+        default_device = "cuda"
+        default_model_size = "s"
+        default_batch = 16
     else:
-        device = "cpu"
-        model_size = "n"
-        batch = 4
-        print(f"No CUDA - using CPU with YOLOv8{model_size}")
+        default_device = "cpu"
+        default_model_size = "n"
+        default_batch = 4
+
+    device = args.device or default_device
+    model_size = args.model_size or default_model_size
+    batch = args.batch if args.batch is not None else default_batch
+
+    print(f"Using device={device}, model=YOLOv8{model_size}, batch={batch}")
 
     model, results = train_waste_detector(
         data_yaml=data_yaml,
-        epochs=100,
-        imgsz=640,
+        epochs=args.epochs,
+        imgsz=args.imgsz,
         batch=batch,
         device=device,
         model_size=model_size,
-        resume=False,
+        resume=args.resume,
+        workers=args.workers,
     )
 
     # Validate on validation set
@@ -183,10 +212,13 @@ def main():
     # Test on test set
     test_model(model, data_yaml)
 
-    sample_images = project_root / "TACO" / "data" / "batch_1"
-    if sample_images.exists():
-        print("\nRunning inference on sample images...")
-        predict_sample(model, sample_images, conf=0.35, iou=0.45)
+    if not args.no_predict:
+        sample_images = project_root / "data" / "yolo_dataset" / "images" / "test"
+        if not sample_images.exists():
+            sample_images = project_root / "TACO" / "data" / "batch_1"
+        if sample_images.exists():
+            print("\nRunning inference on sample images...")
+            predict_sample(model, sample_images, conf=0.35, iou=0.45)
 
     print("\nEnd")
     print("Model saved at: runs/detect/waste_detector/weights/best.pt")

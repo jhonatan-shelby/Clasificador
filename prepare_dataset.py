@@ -140,6 +140,10 @@ def convert_to_yolo(annotations_json, taco_dir, output_dir, force=False):
         label_filename = Path(unique_name).stem + ".txt"
         label_path = labels_dir / label_filename
 
+        src_image_path = taco_dir / img_info["file_name"]
+        if not src_image_path.exists():
+            continue
+
         image_annotations = annotations_by_image.get(img_id, [])
 
         if image_annotations:
@@ -163,13 +167,12 @@ def convert_to_yolo(annotations_json, taco_dir, output_dir, force=False):
 
             converted_images += 1
 
-            src_image_path = taco_dir / img_info["file_name"]
             # Normalize extension to lowercase .jpg to avoid case sensitivity issues
             unique_name_normalized = Path(unique_name).stem + ".jpg"
             dst_image_path = images_dir / unique_name_normalized
 
-            if src_image_path.exists() and not dst_image_path.exists():
-                dst_image_path.symlink_to(src_image_path)
+            if not dst_image_path.exists():
+                dst_image_path.symlink_to(src_image_path.resolve())
 
     print("Conversion complete")
     print(
@@ -309,7 +312,8 @@ def regenerate_missing_labels(output_dir, annotations_json):
 
     stem_to_image = {}
     for img in coco_data["images"]:
-        stem = Path(img["file_name"]).stem
+        img_path = Path(img["file_name"])
+        stem = f"{img_path.parent.name}_{img_path.stem}"
         stem_to_image[stem] = img
 
     annotations_by_image = defaultdict(list)
@@ -380,9 +384,10 @@ def regenerate_missing_labels(output_dir, annotations_json):
 
 
 def create_data_yaml(output_dir, dataset_name="waste"):
-    yaml_path = Path(output_dir) / f"{dataset_name}.yaml"
+    output_path = Path(output_dir).resolve()
+    yaml_path = output_path / f"{dataset_name}.yaml"
 
-    yaml_content = f"""path: {output_dir}
+    yaml_content = f"""path: {output_path}
 train: images/train
 val: images/val
 test: images/test

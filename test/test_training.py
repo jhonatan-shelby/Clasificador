@@ -6,14 +6,18 @@ from ultralytics import YOLO
 
 print("Starting minimal training test...")
 
-data_yaml = Path("data/yolo_dataset/waste.yaml")
+project_root = Path(__file__).resolve().parent.parent
+data_yaml = project_root / "data" / "yolo_dataset" / "waste.yaml"
 
 if not data_yaml.exists():
     print(f"Error: {data_yaml} not found")
     exit(1)
 
+models_dir = project_root / "models"
+models_dir.mkdir(exist_ok=True)
+
 print("Loading model...")
-model = YOLO("models/yolov8n.pt")
+model = YOLO(str(models_dir / "yolov8n.pt"))
 
 print("Starting training with minimal config...")
 print("This will run just 1 epoch to test for crashes")

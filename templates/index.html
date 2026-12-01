@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Detector de Residuos — YOLOv8</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>Clasificador de Residuos</h1>
+          <p class="subtitle">Detección y análisis individual por objeto con YOLOv8</p>
+        </div>
+      </div>
+      <div class="model-pill" id="modelStatusPill">
+        <span class="status-indicator"></span>
+        <span id="modelStatusText">Cargando modelo...</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Panel izquierdo: Entrada + Visualización Original vs Procesada -->
+      <section class="panel panel-input">
+        <div class="panel-header">
+          <div class="tabs" role="tablist" aria-label="Modo de entrada">
+            <button class="tab-btn active" data-mode="upload" role="tab" aria-selected="true">
+              Subir imagen
+            </button>
+            <button class="tab-btn" data-mode="capture" role="tab" aria-selected="false">
+              Tomar foto
+            </button>
+            <button class="tab-btn" data-mode="live" role="tab" aria-selected="false">
+              Detección en vivo
+            </button>
+          </div>
+
+          <div class="threshold-control">
+            <label for="confSlider">Umbral: <strong id="confValue">25%</strong></label>
+            <input id="confSlider" type="range" min="10" max="85" step="5" value="25" />
+          </div>
+        </div>
+
+        <!-- Modo 1: Subir imagen -->
+        <div class="mode-pane active" id="pane-upload">
+          <label class="dropzone" id="dropzone" for="fileInput">
+            <input id="fileInput" type="file" accept="image/*" hidden />
+            <div class="dropzone-content">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <p><strong>Selecciona una imagen</strong> o arrástrala aquí</p>
+              <span>JPG, PNG o WEBP desde tu dispositivo</span>
+            </div>
+          </label>
+          <div class="samples-row" id="samplesRow" hidden>
+            <span class="samples-label">Muestras del conjunto de prueba:</span>
+            <div class="samples-list" id="samplesList"></div>
+          </div>
+        </div>
+
+        <!-- Modo 2: Tomar foto -->
+        <div class="mode-pane" id="pane-capture">
+          <div class="camera-controls">
+            <button class="btn btn-primary" id="btnStartCaptureCam">Activar cámara</button>
+            <button class="btn btn-accent" id="btnTakePhoto" disabled>Tomar fotografía</button>
+            <button class="btn btn-ghost" id="btnSwitchCaptureCam" hidden>Cambiar cámara</button>
+            <button class="btn btn-ghost" id="btnStopCaptureCam" hidden>Detener</button>
+          </div>
+          <div class="camera-stage" id="captureStage" hidden>
+            <video id="captureVideo" autoplay playsinline muted></video>
+          </div>
+          <p class="hint-text" id="captureHint">Activa la cámara de tu dispositivo para capturar una fotografía.</p>
+        </div>
+
+        <!-- Modo 3: Detección en vivo -->
+        <div class="mode-pane" id="pane-live">
+          <div class="camera-controls">
+            <button class="btn btn-primary" id="btnToggleLive">Iniciar detección en vivo</button>
+            <button class="btn btn-ghost" id="btnSwitchLiveCam" hidden>Cambiar cámara</button>
+            <span class="live-badge" id="liveBadge" hidden>EN VIVO</span>
+            <span class="latency-badge" id="liveLatency" hidden></span>
+          </div>
+          <p class="hint-text" id="liveHint">Activa la cámara para detectar y clasificar residuos en tiempo real.</p>
+        </div>
+
+        <!-- Visualización comparativa: Original vs Procesada -->
+        <div class="comparison-grid" id="comparisonGrid">
+          <figure class="image-card">
+            <figcaption>
+              <span>Imagen original</span>
+              <span class="meta-chip" id="imageSizeChip">—</span>
+            </figcaption>
+            <div class="media-frame" id="originalFrame">
+              <div class="empty-state" id="originalEmpty">Sin imagen cargada</div>
+              <img id="originalImg" alt="Imagen original" hidden />
+              <video id="liveOriginalVideo" autoplay playsinline muted hidden></video>
+            </div>
+          </figure>
+
+          <figure class="image-card">
+            <figcaption>
+              <span>Imagen procesada (detecciones)</span>
+              <span class="meta-chip" id="inferenceChip">—</span>
+            </figcaption>
+            <div class="media-frame" id="processedFrame">
+              <div class="empty-state" id="processedEmpty">Esperando análisis</div>
+              <img id="processedImg" alt="Imagen procesada con detecciones" hidden />
+              <canvas id="liveProcessedCanvas" hidden></canvas>
+            </div>
+          </figure>
+        </div>
+
+        <div class="error-banner" id="errorBanner" hidden></div>
+      </section>
+
+      <!-- Panel derecho: Análisis individual + Gráfico radial + Distribución -->
+      <section class="panel panel-analysis">
+        <!-- Selector de objetos detectados -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Objetos detectados</h2>
+            <span class="count-pill" id="objectsCountPill">0 objetos</span>
+          </div>
+          <div class="object-pills" id="objectPills">
+            <span class="muted">Analiza una imagen para evaluar cada objeto individualmente.</span>
+          </div>
+        </div>
+
+        <!-- Resultado de clasificación -->
+        <div class="card result-card">
+          <div class="card-header">
+            <h2>Resultado de clasificación</h2>
+            <span class="scope-tag" id="selectedScopeTag">Sin selección</span>
+          </div>
+          <div class="classification-hero" id="classificationHero">
+            <div class="hero-main">
+              <span class="hero-label">Categoría más probable</span>
+              <strong class="hero-category" id="heroCategory">—</strong>
+            </div>
+            <div class="hero-confidence">
+              <span class="hero-label">Confianza</span>
+              <strong class="hero-score" id="heroScore">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gráfico radial comparativo -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Gráfico radial comparativo</h2>
+            <select id="refMetricSelect" class="mini-select" aria-label="Métrica de referencia del entrenamiento">
+              <option value="precision">Ref: Precisión (entreno)</option>
+              <option value="map50">Ref: mAP@0.5 (entreno)</option>
+              <option value="recall">Ref: Recall (entreno)</option>
+              <option value="train_share">Ref: Proporción dataset</option>
+            </select>
+          </div>
+          <div class="radar-legend">
+            <span class="legend-item">
+              <span class="swatch swatch-orange"></span>
+              Entrenamiento (referencia)
+            </span>
+            <span class="legend-item">
+              <span class="swatch swatch-blue"></span>
+              Imagen / objeto evaluado
+            </span>
+          </div>
+          <div class="radar-wrap">
+            <svg id="radarChart" viewBox="0 0 360 300" role="img" aria-label="Gráfico radial comparativo por categoría"></svg>
+          </div>
+        </div>
+
+        <!-- Distribución en todas las categorías -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Distribución por categorías</h2>
+            <span class="muted-small">4 clases entrenadas</span>
+          </div>
+          <div class="category-bars" id="categoryBars"></div>
+        </div>
+
+        <!-- Valores y características utilizadas por el modelo -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Valores y características del objeto</h2>
+          </div>
+          <div class="features-grid" id="featuresGrid">
+            <div class="muted">Selecciona un objeto detectado para ver sus valores de entrada y salida.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
